@@ -28,7 +28,7 @@ This file contains instructions, conventions, and context for AI agents working 
 - **Миграции БД**: Flyway (конфигурируется вручную, см. `FlywayConfig`)
 - **Сборка**: Gradle
 - **Утилиты**: Lombok
-- **Тесты**: JUnit 5, Mockito, Testcontainers (PostgreSQL), JaCoCo
+- **Тесты**: JUnit 5, Mockito, AssertJ, Testcontainers (PostgreSQL), JaCoCo
 
 ## Команды сборки и запуска
 
@@ -103,6 +103,22 @@ This file contains instructions, conventions, and context for AI agents working 
 | `/lpkick <user>` | все, 10 000 LP | отключить участника от голосового канала (`USER_KICK`) |
 | `/lpmute <user>` | все, 50 000 LP | замьютить участника (~5–10 мин, `USER_MUTE`) |
 | `/lp-pari <title>` | все | создать пари с опросом и кнопками |
+| `/lptable [sort] [order]` | все | таблица участников текстовым отчетом в канал |
+| `/lpweek` | все | сводка за неделю: кто был в голосовых каналах и сколько |
+
+Отчеты `/lptable` и `/lpweek`, в отличие от остальных команд, уходят обычным (не
+эфемерным) сообщением — их видит весь канал. Длинные отчеты режутся на несколько
+сообщений, которые отправляются строго по очереди (`MemberReportService`).
+
+Помимо пятиминутного начисления LP есть еженедельный планировщик
+`WeeklyActivityService.publishWeeklySummary` (cron `WEEKLY_SUMMARY_CRON`, по умолчанию
+понедельник 12:00): публикует сводку голосовой активности в канал
+`WEEKLY_SUMMARY_CHANNEL_ID` (без него выключен). Подробности — `docs/commands.md`.
+
+Время в голосовых каналах отдельно не хранится: оно восстанавливается из журнала
+`points_transactions` (ставки в `VoiceTime`) и раскладывается на «со стримом»
+(`VOICE_STREAMER` + `VOICE_VIEWER`) и «без стрима» (`VOICE_STANDARD`) —
+см. `VoiceTimeBreakdown`.
 
 **Технические детали**:
 
@@ -138,8 +154,8 @@ This file contains instructions, conventions, and context for AI agents working 
 - **Защита от циклов**: в любом слушателе сообщений (`onMessageReceived`) первая
   проверка — `if (event.getAuthor().isBot()) return;`.
 - **Ephemeral-ответы**: все ответы на slash-команды (баланс, ошибки прав, результаты)
-  отправляются с `.setEphemeral(true)`. Исключение — публичное сообщение-опрос пари
-  и сводка его выплат.
+  отправляются с `.setEphemeral(true)`. Исключения — публичное сообщение-опрос пари,
+  сводка его выплат и текстовые отчеты `/lptable` и `/lpweek` (их видит весь канал).
 - **Асинхронность**: все операции Discord API возвращают `RestAction`; всегда
   завершать вызовом `.queue()`.
 - **Деньги**: изменение баланса и запись транзакции — в одной транзакции БД; при

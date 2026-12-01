@@ -28,6 +28,13 @@ public interface GuildMemberRepository extends JpaRepository<GuildMember, Long> 
     Page<GuildMember> findByLastVoiceCheckAtGreaterThanEqual(Instant since, Pageable pageable);
 
     /**
+     * Все участники с голосовой активностью не раньше указанного момента.
+     * Нужен дашборду при сортировке по колонкам времени: страница отрезается
+     * в приложении после сортировки всей выборки.
+     */
+    List<GuildMember> findByLastVoiceCheckAtGreaterThanEqual(Instant since);
+
+    /**
      * Блокирует строку баланса на время транзакции (SELECT ... FOR UPDATE).
      * Защищает от двойных трат при одновременных операциях со ставками.
      */
