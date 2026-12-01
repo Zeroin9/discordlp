@@ -3,28 +3,44 @@ package ru.z3r0ing.discordlp.service;
 import ru.z3r0ing.discordlp.entity.GuildMember;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 
 /**
  * Строка таблицы участников: участник гильдии плюс рассчитанное по баллам время в конференции,
- * разложенное на время со стримом и без него.
+ * разложенное на время со стримом и без него, и дата последнего начисления баллов.
  *
- * @param member            участник гильдии, как он хранится в БД
- * @param voiceTime         время в голосовых каналах, восстановленное по начисленным баллам
- * @param totalTimeText     суммарное время в виде текста
- * @param streamTimeText    время со стримом в виде текста
- * @param noStreamTimeText  время без стрима в виде текста
+ * @param member             участник гильдии, как он хранится в БД
+ * @param voiceTime          время в голосовых каналах, восстановленное по начисленным баллам
+ * @param lastAccrualAt      время последнего начисления баллов либо {@code null}, если начислений не было
+ * @param totalTimeText      суммарное время в виде текста
+ * @param streamTimeText     время со стримом в виде текста
+ * @param noStreamTimeText   время без стрима в виде текста
+ * @param lastAccrualAtText  дата последнего начисления в виде текста
  */
 public record DashboardMemberView(GuildMember member,
                                   VoiceTimeBreakdown voiceTime,
+                                  Instant lastAccrualAt,
                                   String totalTimeText,
                                   String streamTimeText,
-                                  String noStreamTimeText) {
+                                  String noStreamTimeText,
+                                  String lastAccrualAtText) {
 
-    public static DashboardMemberView of(GuildMember member, VoiceTimeBreakdown voiceTime) {
-        return new DashboardMemberView(member, voiceTime,
+    /** Даты на дашборде показываются в том же поясе, что и еженедельная сводка. */
+    private static final DateTimeFormatter LAST_ACCRUAL_FORMAT =
+            DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.of("Europe/Moscow"));
+
+    public static DashboardMemberView of(GuildMember member, VoiceTimeBreakdown voiceTime, Instant lastAccrualAt) {
+        return new DashboardMemberView(member, voiceTime, lastAccrualAt,
                 VoiceTime.format(voiceTime.total()),
                 VoiceTime.format(voiceTime.withStream()),
-                VoiceTime.format(voiceTime.withoutStream()));
+                VoiceTime.format(voiceTime.withoutStream()),
+                lastAccrualAt == null ? "" : LAST_ACCRUAL_FORMAT.format(lastAccrualAt));
+    }
+
+    public static DashboardMemberView of(GuildMember member, VoiceTimeBreakdown voiceTime) {
+        return of(member, voiceTime, null);
     }
 
     /** Суммарное время в голосовых каналах. */
@@ -55,6 +71,7 @@ public record DashboardMemberView(GuildMember member,
             case TOTAL_TIME -> totalTimeText;
             case STREAM_TIME -> streamTimeText;
             case NO_STREAM_TIME -> noStreamTimeText;
+            case LAST_ACCRUAL -> lastAccrualAtText;
         };
     }
 

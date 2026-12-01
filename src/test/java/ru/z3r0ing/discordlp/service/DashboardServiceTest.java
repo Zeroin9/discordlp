@@ -14,6 +14,7 @@ import org.springframework.data.domain.Sort;
 import ru.z3r0ing.discordlp.entity.GuildMember;
 import ru.z3r0ing.discordlp.entity.TransactionReason;
 import ru.z3r0ing.discordlp.repository.GuildMemberRepository;
+import ru.z3r0ing.discordlp.repository.LastAccrual;
 import ru.z3r0ing.discordlp.repository.PointsTransactionRepository;
 import ru.z3r0ing.discordlp.repository.VoicePointsSum;
 
@@ -226,6 +227,43 @@ class DashboardServiceTest {
 
         assertThat(page.getContent()).isEmpty();
         assertThat(page.getTotalElements()).isEqualTo(1);
+    }
+
+    @Test
+    void fillsLastAccrualDateAndFormatsIt() {
+        Instant lastAccrual = Instant.parse("2026-01-10T15:30:00Z");
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(member(1L, "A", 100L), member(2L, "B", 200L))));
+        when(pointsTransactionRepository.findLastAccrualByMemberIds(anyCollection()))
+                .thenReturn(List.of(new LastAccrual(1L, lastAccrual)));
+
+        List<DashboardMemberView> rows = dashboardService.getGuildMembersPage(0, 50, "balance,desc").getContent();
+
+        assertThat(rows.get(0).lastAccrualAt()).isEqualTo(lastAccrual);
+        // 15:30 UTC = 18:30 в Europe/Moscow
+        assertThat(rows.get(0).lastAccrualAtText()).isEqualTo("10.01.2026 18:30");
+        assertThat(rows.get(1).lastAccrualAt()).isNull();
+        assertThat(rows.get(1).lastAccrualAtText()).isEmpty();
+    }
+
+    @Test
+    void sortsByLastAccrualDateWithMembersWithoutAccrualsAtTheEnd() {
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any()))
+                .thenReturn(List.of(member(1L, "Свежий", 100L), member(2L, "Без начислений", 100L), member(3L, "Старый", 100L)));
+        when(pointsTransactionRepository.findLastAccrualByMemberIds(anyCollection()))
+                .thenReturn(List.of(
+                        new LastAccrual(1L, Instant.parse("2026-01-10T00:00:00Z")),
+                        new LastAccrual(3L, Instant.parse("2025-12-01T00:00:00Z"))));
+
+        List<DashboardMemberView> desc =
+                dashboardService.getGuildMembersPage(0, 50, "lastAccrual,desc").getContent();
+        List<DashboardMemberView> asc =
+                dashboardService.getGuildMembersPage(0, 50, "lastAccrual,asc").getContent();
+
+        assertThat(desc).extracting(row -> row.member().getUserName())
+                .containsExactly("Свежий", "Старый", "Без начислений");
+        assertThat(asc).extracting(row -> row.member().getUserName())
+                .containsExactly("Без начислений", "Старый", "Свежий");
     }
 
     @Test

@@ -41,6 +41,7 @@ class DashboardSortOrderTest {
         assertThat(DashboardSort.TOTAL_TIME.isEntityProperty()).isFalse();
         assertThat(DashboardSort.STREAM_TIME.isEntityProperty()).isFalse();
         assertThat(DashboardSort.NO_STREAM_TIME.isEntityProperty()).isFalse();
+        assertThat(DashboardSort.LAST_ACCRUAL.isEntityProperty()).isFalse();
     }
 
     @Test
@@ -58,6 +59,7 @@ class DashboardSortOrderTest {
 
         assertThat(order.toggleParam(DashboardSort.STREAM_TIME)).isEqualTo("streamTime,desc");
         assertThat(order.toggleParam(DashboardSort.USER_NAME)).isEqualTo("userName,asc");
+        assertThat(order.toggleParam(DashboardSort.LAST_ACCRUAL)).isEqualTo("lastAccrual,desc");
     }
 
     @Test

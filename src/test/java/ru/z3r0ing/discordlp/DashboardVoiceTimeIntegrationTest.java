@@ -113,6 +113,31 @@ class DashboardVoiceTimeIntegrationTest extends PostgresContainerTest {
                 .containsExactly(active.getUserName());
     }
 
+    @Test
+    void findsLastAccrualDateFromPositiveTransactionsOnly() {
+        String guildId = UUID.randomUUID().toString();
+        GuildMember member = member(guildId, "member");
+        GuildMember withoutAccruals = member(guildId, "withoutAccruals");
+
+        Instant voiceAccrual = Instant.now().minus(Duration.ofDays(2)).truncatedTo(ChronoUnit.MILLIS);
+        Instant adminAccrual = Instant.now().minus(Duration.ofHours(3)).truncatedTo(ChronoUnit.MILLIS);
+        award(member, TransactionReason.VOICE_STANDARD, voiceAccrual, 100L);
+        award(member, TransactionReason.ADMIN_MANUAL, adminAccrual, 500L);
+        // Списание позже начислений дату последнего начисления не двигает
+        award(member, TransactionReason.USER_KICK, Instant.now(), -100L);
+
+        List<DashboardMemberView> rows = dashboardService.getGuildMembers(guildId, null, "balance,desc");
+
+        DashboardMemberView memberRow = rows.stream()
+                .filter(row -> row.member().getId().equals(member.getId())).findFirst().orElseThrow();
+        assertThat(memberRow.lastAccrualAt()).isEqualTo(adminAccrual);
+
+        DashboardMemberView emptyRow = rows.stream()
+                .filter(row -> row.member().getId().equals(withoutAccruals.getId())).findFirst().orElseThrow();
+        assertThat(emptyRow.lastAccrualAt()).isNull();
+        assertThat(emptyRow.lastAccrualAtText()).isEmpty();
+    }
+
     private GuildMember member(String guildId, String userName) {
         GuildMember member = new GuildMember();
         member.setGuildId(guildId);

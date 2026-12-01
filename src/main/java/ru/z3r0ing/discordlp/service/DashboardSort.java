@@ -11,9 +11,9 @@ import java.util.Optional;
  * Колонки таблицы участников, по которым разрешена сортировка.
  *
  * <p>Колонки делятся на два вида. Поля участника ({@link #getEntityProperty()} не пустое)
- * сортируются самой БД вместе с пагинацией. Колонки времени в конференции в БД не хранятся —
- * они восстанавливаются по журналу начислений, поэтому сортируются уже в приложении
- * через {@link #comparator(Sort.Direction)}.
+ * сортируются самой БД вместе с пагинацией. Колонки времени в конференции и даты последнего
+ * начисления в {@code guild_members} не хранятся — они восстанавливаются по журналу начислений,
+ * поэтому сортируются уже в приложении через {@link #comparator(Sort.Direction)}.
  */
 public enum DashboardSort {
 
@@ -35,7 +35,13 @@ public enum DashboardSort {
             Comparator.comparing(DashboardMemberView::streamTime)),
 
     NO_STREAM_TIME("noStreamTime", "Без стрима", null, Sort.Direction.DESC, true,
-            Comparator.comparing(DashboardMemberView::noStreamTime));
+            Comparator.comparing(DashboardMemberView::noStreamTime)),
+
+    // Участники без начислений в предпочтительной (убывающей) сортировке уходят в конец,
+    // поэтому в возрастающем компараторе null стоит первым
+    LAST_ACCRUAL("lastAccrual", "Последнее начисление", null, Sort.Direction.DESC, false,
+            Comparator.comparing(DashboardMemberView::lastAccrualAt,
+                    Comparator.nullsFirst(Comparator.naturalOrder())));
 
     /** Ключ колонки в параметре {@code sort} и в ссылках заголовков. */
     private final String key;

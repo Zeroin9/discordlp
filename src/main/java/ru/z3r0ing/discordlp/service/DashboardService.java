@@ -9,6 +9,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import ru.z3r0ing.discordlp.entity.GuildMember;
 import ru.z3r0ing.discordlp.repository.GuildMemberRepository;
+import ru.z3r0ing.discordlp.repository.LastAccrual;
 import ru.z3r0ing.discordlp.repository.PointsTransactionRepository;
 import ru.z3r0ing.discordlp.repository.VoicePointsSum;
 
@@ -35,11 +36,12 @@ public class DashboardService {
      * три месяца (по {@code lastVoiceCheckAt}); участники без голосовой активности
      * скрываются. К каждому участнику добавляется время в конференции, рассчитанное
      * по начисленным голосовым баллам и разложенное на время со стримом и без него
-     * (см. {@link VoiceTime}).
+     * (см. {@link VoiceTime}), и дата последнего начисления баллов.
      *
      * <p>Сортировка по полям участника выполняется в БД вместе с пагинацией. Колонки времени
-     * в БД не хранятся, поэтому при сортировке по ним участники выбираются целиком, время
-     * считается в приложении, и только потом отрезается нужная страница.
+     * и даты последнего начисления в БД не хранятся, поэтому при сортировке по ним участники
+     * выбираются целиком, значения считаются в приложении, и только потом отрезается
+     * нужная страница.
      *
      * @param page Номер страницы (начиная с 0)
      * @param size Размер страницы
@@ -54,7 +56,8 @@ public class DashboardService {
             Pageable pageable = PageRequest.of(page, size, order.toSpringSort());
             Page<GuildMember> members = guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(activeSince, pageable);
             Map<Long, VoiceTimeBreakdown> voiceTimes = voiceTimeByMember(members.getContent(), null);
-            return members.map(member -> toView(member, voiceTimes));
+            Map<Long, Instant> lastAccruals = lastAccrualByMember(members.getContent());
+            return members.map(member -> toView(member, voiceTimes, lastAccruals));
         }
 
         List<DashboardMemberView> rows = sortedRows(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(activeSince), null, order);
@@ -76,16 +79,20 @@ public class DashboardService {
 
     private List<DashboardMemberView> sortedRows(List<GuildMember> members, Instant since, DashboardSortOrder order) {
         Map<Long, VoiceTimeBreakdown> voiceTimes = voiceTimeByMember(members, since);
+        Map<Long, Instant> lastAccruals = lastAccrualByMember(members);
         List<DashboardMemberView> rows = new ArrayList<>(members.size());
         for (GuildMember member : members) {
-            rows.add(toView(member, voiceTimes));
+            rows.add(toView(member, voiceTimes, lastAccruals));
         }
         rows.sort(order.comparator());
         return rows;
     }
 
-    private static DashboardMemberView toView(GuildMember member, Map<Long, VoiceTimeBreakdown> voiceTimes) {
-        return DashboardMemberView.of(member, voiceTimes.getOrDefault(member.getId(), VoiceTimeBreakdown.ZERO));
+    private static DashboardMemberView toView(GuildMember member, Map<Long, VoiceTimeBreakdown> voiceTimes,
+                                              Map<Long, Instant> lastAccruals) {
+        return DashboardMemberView.of(member,
+                voiceTimes.getOrDefault(member.getId(), VoiceTimeBreakdown.ZERO),
+                lastAccruals.get(member.getId()));
     }
 
     /** Отрезает страницу от уже отсортированного списка строк. */
@@ -104,7 +111,7 @@ public class DashboardService {
      * @param since начало периода либо {@code null}, если период не ограничен
      */
     private Map<Long, VoiceTimeBreakdown> voiceTimeByMember(List<GuildMember> members, Instant since) {
-        List<Long> memberIds = members.stream().map(GuildMember::getId).filter(Objects::nonNull).toList();
+        List<Long> memberIds = memberIds(members);
         if (memberIds.isEmpty()) {
             return Map.of();
         }
@@ -121,5 +128,26 @@ public class DashboardService {
                     VoiceTimeBreakdown::plus);
         }
         return voiceTimes;
+    }
+
+    /**
+     * Дата последнего начисления баллов для указанных участников одним запросом.
+     * Участников без начислений в мапе нет — в таблице колонка для них остается пустой.
+     */
+    private Map<Long, Instant> lastAccrualByMember(List<GuildMember> members) {
+        List<Long> memberIds = memberIds(members);
+        if (memberIds.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<Long, Instant> lastAccruals = new HashMap<>();
+        for (LastAccrual accrual : pointsTransactionRepository.findLastAccrualByMemberIds(memberIds)) {
+            lastAccruals.put(accrual.memberId(), accrual.lastAccrualAt());
+        }
+        return lastAccruals;
+    }
+
+    private static List<Long> memberIds(List<GuildMember> members) {
+        return members.stream().map(GuildMember::getId).filter(Objects::nonNull).toList();
     }
 }

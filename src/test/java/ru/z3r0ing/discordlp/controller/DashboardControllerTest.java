@@ -51,6 +51,7 @@ class DashboardControllerTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Время в конфе")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Со стримом")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Без стрима")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Последнее начисление")))
                 // 95 минут всего, из них 35 со стримом и 60 без
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("1 ч 35 мин")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("35 мин")))
@@ -69,6 +70,7 @@ class DashboardControllerTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("sort=balance,asc")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("sort=streamTime,desc")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("sort=noStreamTime,desc")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("sort=lastAccrual,desc")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("sort=userName,asc")));
     }
 

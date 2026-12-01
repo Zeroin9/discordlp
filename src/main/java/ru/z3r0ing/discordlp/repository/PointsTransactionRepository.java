@@ -42,4 +42,17 @@ public interface PointsTransactionRepository extends JpaRepository<PointsTransac
     List<VoicePointsSum> sumPointsByMemberAndReasonSince(@Param("memberIds") Collection<Long> memberIds,
                                                          @Param("reasons") Collection<TransactionReason> reasons,
                                                          @Param("from") Instant from);
+
+    /**
+     * Время последнего начисления для указанных участников. Начислением считается
+     * любая транзакция с положительной суммой — списания дату не двигают.
+     * Используется дашбордом для колонки «Последнее начисление».
+     */
+    @Query("""
+            SELECT new ru.z3r0ing.discordlp.repository.LastAccrual(t.member.id, MAX(t.createdAt))
+            FROM PointsTransaction t
+            WHERE t.member.id IN :memberIds AND t.amount > 0
+            GROUP BY t.member.id
+            """)
+    List<LastAccrual> findLastAccrualByMemberIds(@Param("memberIds") Collection<Long> memberIds);
 }
