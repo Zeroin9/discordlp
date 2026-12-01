@@ -13,6 +13,9 @@ import ru.z3r0ing.discordlp.repository.PointsTransactionRepository;
 import ru.z3r0ing.discordlp.repository.VoicePointsSum;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,8 +31,10 @@ public class DashboardService {
 
     /**
      * Получает страницу участников гильдии с пагинацией и сортировкой.
-     * К каждому участнику добавляется время в конференции, рассчитанное по начисленным
-     * голосовым баллам (см. {@link VoiceTime}).
+     * В выборку попадают только участники с голосовой активностью за последние
+     * три месяца (по {@code lastVoiceCheckAt}); участники без голосовой активности
+     * скрываются. К каждому участнику добавляется время в конференции, рассчитанное
+     * по начисленным голосовым баллам (см. {@link VoiceTime}).
      *
      * @param page Номер страницы (начиная с 0)
      * @param size Размер страницы
@@ -54,7 +59,8 @@ public class DashboardService {
         }
 
         Pageable pageable = PageRequest.of(page, size, sortOrder);
-        Page<GuildMember> members = guildMemberRepository.findAll(pageable);
+        Instant activeSince = ZonedDateTime.now(ZoneOffset.UTC).minusMonths(3).toInstant();
+        Page<GuildMember> members = guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(activeSince, pageable);
 
         Map<Long, Duration> voiceTimes = voiceTimeByMember(members.getContent());
         return members.map(member ->

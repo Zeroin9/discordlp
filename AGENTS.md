@@ -7,6 +7,8 @@ This file contains instructions, conventions, and context for AI agents working 
 `discord-points` — Discord-бот на Java (Spring Boot + JDA), который управляет системой
 баллов лояльности (LP) на сервере Discord. Помимо бота приложение поднимает веб-дашборд
 (Spring MVC + Thymeleaf) с балансами участников и временем в голосовых каналах (`/dashboard`).
+Дашборд показывает только участников с голосовой активностью за последние три месяца
+(фильтр по `guild_members.last_voice_check_at`).
 
 Подробная документация лежит в `docs/`:
 

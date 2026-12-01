@@ -16,6 +16,7 @@ import ru.z3r0ing.discordlp.service.DashboardService;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
@@ -67,6 +68,28 @@ class DashboardVoiceTimeIntegrationTest extends PostgresContainerTest {
         assertThat(silentRow.voiceTimeText()).isEqualTo("0 мин");
     }
 
+    @Test
+    void excludesMembersWithoutVoiceActivityWithinLastThreeMonths() {
+        String guildId = UUID.randomUUID().toString();
+        GuildMember active = member(guildId, "active");
+
+        GuildMember stale = member(guildId, "stale");
+        stale.setLastVoiceCheckAt(Instant.now().minus(100, ChronoUnit.DAYS));
+        guildMemberRepository.save(stale);
+
+        GuildMember neverInVoice = member(guildId, "neverInVoice");
+        neverInVoice.setLastVoiceCheckAt(null);
+        guildMemberRepository.save(neverInVoice);
+
+        List<DashboardMemberView> rows = dashboardService.getGuildMembersPage(0, 50, "id,desc")
+                .getContent().stream()
+                .filter(row -> guildId.equals(row.member().getGuildId()))
+                .toList();
+
+        assertThat(rows).extracting(row -> row.member().getUserName())
+                .containsExactly(active.getUserName());
+    }
+
     private GuildMember member(String guildId, String userName) {
         GuildMember member = new GuildMember();
         member.setGuildId(guildId);
@@ -74,6 +97,7 @@ class DashboardVoiceTimeIntegrationTest extends PostgresContainerTest {
         member.setGuildName("Guild");
         member.setUserName(userName);
         member.setBalance(0L);
+        member.setLastVoiceCheckAt(Instant.now());
         return guildMemberRepository.save(member);
     }
 

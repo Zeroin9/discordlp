@@ -18,6 +18,9 @@ import ru.z3r0ing.discordlp.repository.PointsTransactionRepository;
 import ru.z3r0ing.discordlp.repository.VoicePointsSum;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.Collection;
 import java.util.List;
 
@@ -42,7 +45,7 @@ class DashboardServiceTest {
 
     @Test
     void appliesRequestedSortAndPaging() {
-        when(guildMemberRepository.findAll(any(Pageable.class))).thenReturn(emptyPage());
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class))).thenReturn(emptyPage());
 
         dashboardService.getGuildMembersPage(2, 25, "userName,asc");
 
@@ -57,7 +60,7 @@ class DashboardServiceTest {
 
     @Test
     void descendingIsUsedForAnyNonAscDirection() {
-        when(guildMemberRepository.findAll(any(Pageable.class))).thenReturn(emptyPage());
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class))).thenReturn(emptyPage());
 
         dashboardService.getGuildMembersPage(0, 50, "balance,desc");
 
@@ -67,7 +70,7 @@ class DashboardServiceTest {
 
     @Test
     void fallsBackToBalanceDescWhenSortIsBlank() {
-        when(guildMemberRepository.findAll(any(Pageable.class))).thenReturn(emptyPage());
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class))).thenReturn(emptyPage());
 
         dashboardService.getGuildMembersPage(0, 50, "");
 
@@ -77,7 +80,7 @@ class DashboardServiceTest {
 
     @Test
     void fallsBackToBalanceDescWhenSortIsMalformed() {
-        when(guildMemberRepository.findAll(any(Pageable.class))).thenReturn(emptyPage());
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class))).thenReturn(emptyPage());
 
         dashboardService.getGuildMembersPage(0, 50, "userName");
 
@@ -87,7 +90,7 @@ class DashboardServiceTest {
 
     @Test
     void keepsPagingMetadataOfRepositoryPage() {
-        when(guildMemberRepository.findAll(any(Pageable.class)))
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(member(1L)), PageRequest.of(1, 1), 5));
         when(pointsTransactionRepository.sumPointsByMemberAndReason(anyCollection(), anyCollection()))
                 .thenReturn(List.of());
@@ -101,7 +104,7 @@ class DashboardServiceTest {
 
     @Test
     void doesNotQueryTransactionsForAnEmptyPage() {
-        when(guildMemberRepository.findAll(any(Pageable.class))).thenReturn(emptyPage());
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class))).thenReturn(emptyPage());
 
         assertThat(dashboardService.getGuildMembersPage(0, 50, null)).isEmpty();
 
@@ -110,7 +113,7 @@ class DashboardServiceTest {
 
     @Test
     void sumsVoiceTimeAcrossAllVoiceReasons() {
-        when(guildMemberRepository.findAll(any(Pageable.class)))
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(member(1L))));
         when(pointsTransactionRepository.sumPointsByMemberAndReason(anyCollection(), anyCollection()))
                 .thenReturn(List.of(
@@ -130,7 +133,7 @@ class DashboardServiceTest {
 
     @Test
     void reportsZeroVoiceTimeWhenMemberHasNoVoiceTransactions() {
-        when(guildMemberRepository.findAll(any(Pageable.class)))
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(member(1L), member(2L))));
         when(pointsTransactionRepository.sumPointsByMemberAndReason(anyCollection(), anyCollection()))
                 .thenReturn(List.of(new VoicePointsSum(1L, TransactionReason.VOICE_STANDARD, 100L)));
@@ -144,7 +147,7 @@ class DashboardServiceTest {
 
     @Test
     void asksOnlyForVoiceReasonsOfThePageMembers() {
-        when(guildMemberRepository.findAll(any(Pageable.class)))
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(member(7L), member(8L))));
         when(pointsTransactionRepository.sumPointsByMemberAndReason(anyCollection(), anyCollection()))
                 .thenReturn(List.of());
@@ -162,9 +165,23 @@ class DashboardServiceTest {
                 TransactionReason.VOICE_STREAMER);
     }
 
+    @Test
+    void requestsOnlyMembersWithVoiceActivityWithinLastThreeMonths() {
+        when(guildMemberRepository.findByLastVoiceCheckAtGreaterThanEqual(any(), any(Pageable.class)))
+                .thenReturn(emptyPage());
+
+        dashboardService.getGuildMembersPage(0, 50, null);
+
+        ArgumentCaptor<Instant> since = ArgumentCaptor.forClass(Instant.class);
+        verify(guildMemberRepository).findByLastVoiceCheckAtGreaterThanEqual(since.capture(), any(Pageable.class));
+
+        Instant expectedCutoff = ZonedDateTime.now(ZoneOffset.UTC).minusMonths(3).toInstant();
+        assertThat(since.getValue()).isBetween(expectedCutoff.minusSeconds(60), expectedCutoff.plusSeconds(60));
+    }
+
     private Pageable capturePageable() {
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(guildMemberRepository).findAll(captor.capture());
+        verify(guildMemberRepository).findByLastVoiceCheckAtGreaterThanEqual(any(), captor.capture());
         return captor.getValue();
     }
 
