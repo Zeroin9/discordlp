@@ -155,14 +155,7 @@ public class LoyaltyPointsService {
         mutedAndDeafenedMembers.add(key);
 
         int cycles = afkMutedCycleCounters.merge(key, 1, Integer::sum);
-        log.info("AFK-кандидат {} в гильдии {}: {} цикл(ов) подряд с самостоятельно выключенными микрофоном и звуком",
-                member.getEffectiveName(), guild.getName(), cycles);
-        if (cycles < AFK_MOVE_THRESHOLD_CYCLES) {
-            return;
-        }
-        if (afkChannel == null) {
-            log.warn("Перенос {} в AFK невозможен: в гильдии {} не настроен AFK-канал",
-                    member.getEffectiveName(), guild.getName());
+        if (cycles < AFK_MOVE_THRESHOLD_CYCLES || afkChannel == null) {
             return;
         }
 
