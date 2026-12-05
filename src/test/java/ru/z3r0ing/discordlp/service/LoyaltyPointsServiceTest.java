@@ -6,6 +6,7 @@ import net.dv8tion.jda.api.entities.GuildVoiceState;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel;
 import net.dv8tion.jda.api.entities.channel.unions.AudioChannelUnion;
+import net.dv8tion.jda.api.requests.RestAction;
 import net.dv8tion.jda.api.requests.restaction.AuditableRestAction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -280,6 +281,105 @@ class LoyaltyPointsServiceTest {
         verify(mutedMemberRepository, never()).delete(any());
     }
 
+    // --- перенос в AFK ---
+
+    @Test
+    void memberSelfMutedAndSelfDeafenedForTwoConsecutiveCyclesIsMovedToAfk() {
+        VoiceChannel afk = givenAfkChannel();
+        Member member = voiceMember("user-1", false, true, true);
+        givenChannelWith(member);
+        RestAction<Void> moveAction = givenMoveAction();
+
+        loyaltyPointsService.processLoyaltyPoints();
+        verify(guild, never()).moveVoiceMember(any(), any());
+
+        loyaltyPointsService.processLoyaltyPoints();
+        verify(guild).moveVoiceMember(member, afk);
+        verify(moveAction).queue(any(), any());
+    }
+
+    @Test
+    void counterRestartsAfterMove() {
+        givenAfkChannel();
+        Member member = voiceMember("user-1", false, true, true);
+        givenChannelWith(member);
+        givenMoveAction();
+
+        loyaltyPointsService.processLoyaltyPoints();
+        loyaltyPointsService.processLoyaltyPoints();
+        verify(guild, Mockito.times(1)).moveVoiceMember(any(), any());
+
+        loyaltyPointsService.processLoyaltyPoints();
+        verify(guild, Mockito.times(1)).moveVoiceMember(any(), any());
+
+        loyaltyPointsService.processLoyaltyPoints();
+        verify(guild, Mockito.times(2)).moveVoiceMember(any(), any());
+    }
+
+    @Test
+    void counterResetsWhenMemberTurnsSoundBackOn() {
+        givenAfkChannel();
+        Member member = voiceMember("user-1", false, true, true);
+        givenChannelWith(member);
+        givenMoveAction();
+
+        loyaltyPointsService.processLoyaltyPoints();
+
+        GuildVoiceState state = member.getVoiceState();
+        when(state.isMuted()).thenReturn(false);
+        when(state.isDeafened()).thenReturn(false);
+        when(state.isSelfMuted()).thenReturn(false);
+        when(state.isSelfDeafened()).thenReturn(false);
+        loyaltyPointsService.processLoyaltyPoints();
+
+        when(state.isMuted()).thenReturn(true);
+        when(state.isDeafened()).thenReturn(true);
+        when(state.isSelfMuted()).thenReturn(true);
+        when(state.isSelfDeafened()).thenReturn(true);
+        loyaltyPointsService.processLoyaltyPoints();
+
+        verify(guild, never()).moveVoiceMember(any(), any());
+    }
+
+    @Test
+    void memberSelfMutedButNotSelfDeafenedIsNotMoved() {
+        givenAfkChannel();
+        givenChannelWith(voiceMember("user-1", false, true, false));
+        givenMoveAction();
+
+        loyaltyPointsService.processLoyaltyPoints();
+        loyaltyPointsService.processLoyaltyPoints();
+
+        verify(guild, never()).moveVoiceMember(any(), any());
+    }
+
+    @Test
+    void serverMutedAndDeafenedMemberIsNotMoved() {
+        givenAfkChannel();
+        Member member = voiceMember("user-1", false, true, true);
+        GuildVoiceState state = member.getVoiceState();
+        when(state.isSelfMuted()).thenReturn(false);
+        when(state.isSelfDeafened()).thenReturn(false);
+        givenChannelWith(member);
+        givenMoveAction();
+
+        for (int i = 0; i < 3; i++) {
+            loyaltyPointsService.processLoyaltyPoints();
+        }
+
+        verify(guild, never()).moveVoiceMember(any(), any());
+    }
+
+    @Test
+    void noMoveAttemptWhenAfkChannelIsNotConfigured() {
+        givenChannelWith(voiceMember("user-1", false, true, true));
+
+        loyaltyPointsService.processLoyaltyPoints();
+        loyaltyPointsService.processLoyaltyPoints();
+
+        verify(guild, never()).moveVoiceMember(any(), any());
+    }
+
     // --- фикстуры ---
 
     private void givenChannelWith(Member... members) {
@@ -300,8 +400,24 @@ class LoyaltyPointsServiceTest {
         when(state.isStream()).thenReturn(streaming);
         when(state.isMuted()).thenReturn(muted);
         when(state.isDeafened()).thenReturn(deafened);
+        when(state.isSelfMuted()).thenReturn(muted);
+        when(state.isSelfDeafened()).thenReturn(deafened);
         when(member.getVoiceState()).thenReturn(state);
         return member;
+    }
+
+    private VoiceChannel givenAfkChannel() {
+        VoiceChannel afk = Mockito.mock(VoiceChannel.class);
+        when(afk.getId()).thenReturn("afk");
+        when(guild.getAfkChannel()).thenReturn(afk);
+        return afk;
+    }
+
+    private RestAction<Void> givenMoveAction() {
+        @SuppressWarnings("unchecked")
+        RestAction<Void> action = Mockito.mock(RestAction.class);
+        Mockito.doReturn(action).when(guild).moveVoiceMember(any(), any());
+        return action;
     }
 
     private GuildMember storedMember(String userId, long balance, Instant lastCheck) {

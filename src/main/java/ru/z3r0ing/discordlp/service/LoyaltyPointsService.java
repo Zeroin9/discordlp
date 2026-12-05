@@ -19,7 +19,11 @@ import ru.z3r0ing.discordlp.repository.PointsTransactionRepository;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 @Slf4j
@@ -29,11 +33,16 @@ public class LoyaltyPointsService {
 
     private static final long CHECK_INTERVAL_SECONDS = VoiceTime.AWARD_INTERVAL_SECONDS;
     private static final long CHECK_INTERVAL_MS = CHECK_INTERVAL_SECONDS * 1_000L;
+    /** Перенос в AFK после второго подряд цикла с самостоятельно выключенными микрофоном и звуком */
+    private static final int AFK_MOVE_THRESHOLD_CYCLES = 2;
 
     private final JDA jda;
     private final GuildMemberRepository guildMemberRepository;
     private final PointsTransactionRepository pointsTransactionRepository;
     private final MutedMemberRepository mutedMemberRepository;
+
+    /** Ключ guildId:userId -> число подряд циклов в состоянии «мут + деафен» */
+    private final Map<String, Integer> afkMutedCycleCounters = new ConcurrentHashMap<>();
 
     @Scheduled(fixedRate = CHECK_INTERVAL_MS)
     public void processLoyaltyPoints() {
@@ -47,13 +56,16 @@ public class LoyaltyPointsService {
             unmuteExpiredMembers();
 
             List<Guild> guilds = jda.getGuilds();
+            Set<String> mutedAndDeafenedMembers = new HashSet<>();
             for (Guild guild : guilds) {
                 try {
-                    processGuild(guild);
+                    processGuild(guild, mutedAndDeafenedMembers);
                 } catch (Exception e) {
                     log.error("Ошибка при обработке гильдии: {}", guild.getName(), e);
                 }
             }
+            // Сброс счетчиков: участник вышел из голосового канала или включил микрофон/звук
+            afkMutedCycleCounters.keySet().retainAll(mutedAndDeafenedMembers);
         } catch (Exception e) {
             log.error("Критическая ошибка в процессе начисления баллов лояльности", e);
         }
@@ -85,7 +97,7 @@ public class LoyaltyPointsService {
         }
     }
 
-    private void processGuild(Guild guild) {
+    private void processGuild(Guild guild, Set<String> mutedAndDeafenedMembers) {
         List<VoiceChannel> voiceChannels = guild.getVoiceChannels();
         VoiceChannel afkChannel = guild.getAfkChannel();
         
@@ -109,6 +121,7 @@ public class LoyaltyPointsService {
                 // Заглушенные участники не получают баллов
                 // Также не начисляем баллы, если микрофон выключен
                 if (voiceState.isDeafened() || voiceState.isMuted()) {
+                    trackAfkCandidate(guild, member, voiceState, afkChannel, mutedAndDeafenedMembers);
                     continue;
                 }
 
@@ -127,6 +140,33 @@ public class LoyaltyPointsService {
         }
     }
     
+    /**
+     * Считает подряд идущие циклы, в которых участник сам выключил и микрофон, и звук,
+     * и переносит его в AFK-канал после {@value #AFK_MOVE_THRESHOLD_CYCLES} циклов подряд.
+     * Серверный мут/деафен не учитывается.
+     */
+    private void trackAfkCandidate(Guild guild, Member member, GuildVoiceState voiceState,
+                                   VoiceChannel afkChannel, Set<String> mutedAndDeafenedMembers) {
+        if (!voiceState.isSelfMuted() || !voiceState.isSelfDeafened()) {
+            return;
+        }
+
+        String key = guild.getId() + ":" + member.getId();
+        mutedAndDeafenedMembers.add(key);
+
+        int cycles = afkMutedCycleCounters.merge(key, 1, Integer::sum);
+        if (cycles < AFK_MOVE_THRESHOLD_CYCLES || afkChannel == null) {
+            return;
+        }
+
+        afkMutedCycleCounters.remove(key);
+        guild.moveVoiceMember(member, afkChannel).queue(
+                v -> log.info("Пользователь {} перенесен в AFK-канал гильдии {} после {} циклов с выключенными микрофоном и звуком",
+                        member.getEffectiveName(), guild.getName(), cycles),
+                error -> log.error("Не удалось перенести пользователя {} в AFK-канал гильдии {}",
+                        member.getEffectiveName(), guild.getName(), error));
+    }
+
     /**
      * Определяет количество баллов и причину для участника на основе его состояния
      */

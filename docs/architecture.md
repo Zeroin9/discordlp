@@ -68,7 +68,7 @@ Discord присылает три вида взаимодействий, кот�
 
 | Задача | Период | Что делает |
 |---|---|---|
-| `LoyaltyPointsService.processLoyaltyPoints` | 5 мин | начисляет LP участникам в голосовых каналах и снимает истекшие мьюты |
+| `LoyaltyPointsService.processLoyaltyPoints` | 5 мин | начисляет LP участникам в голосовых каналах, снимает истекшие мьюты и переносит в AFK-канал участников, которые два цикла подряд сами сидят с выключенными микрофоном и звуком |
 | `PariSettlementService.recoverPendingSettlements` | 60 с | доводит до конца расчет пари, прерванный сбоем или рестартом |
 | `PariSettlementService.cancelTimedOutParis` | 60 с | отменяет зависшие пари по тайм-ауту с возвратом ставок |
 | `WeeklyActivityService.publishWeeklySummary` | `WEEKLY_SUMMARY_CRON` (по умолчанию понедельник, 12:00) | публикует сводку, кто за неделю был в голосовых каналах |
