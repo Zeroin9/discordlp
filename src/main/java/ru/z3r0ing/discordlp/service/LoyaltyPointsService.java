@@ -167,11 +167,19 @@ public class LoyaltyPointsService {
         }
 
         afkMutedCycleCounters.remove(key);
-        guild.moveVoiceMember(member, afkChannel).queue(
-                v -> log.info("Пользователь {} перенесен в AFK-канал гильдии {} после {} циклов с выключенными микрофоном и звуком",
-                        member.getEffectiveName(), guild.getName(), cycles),
-                error -> log.error("Не удалось перенести пользователя {} в AFK-канал гильдии {}",
-                        member.getEffectiveName(), guild.getName(), error));
+        try {
+            guild.moveVoiceMember(member, afkChannel).queue(
+                    v -> log.info("Пользователь {} перенесен в AFK-канал гильдии {} после {} циклов с выключенными микрофоном и звуком",
+                            member.getEffectiveName(), guild.getName(), cycles),
+                    error -> log.error("Не удалось перенести пользователя {} в AFK-канал гильдии {}",
+                            member.getEffectiveName(), guild.getName(), error));
+        } catch (RuntimeException e) {
+            // JDA проверяет права синхронно, до queue(): InsufficientPermissionException,
+            // HierarchyException и т.п. — не даем им оборвать обработку остальных участников
+            log.error("Не удалось перенести пользователя {} в AFK-канал гильдии {}: {}. " +
+                            "Проверьте, что у бота есть права Connect и Move Members, а у участника — Connect на AFK-канал",
+                    member.getEffectiveName(), guild.getName(), e.getMessage());
+        }
     }
 
     /**

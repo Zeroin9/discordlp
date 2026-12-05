@@ -1,11 +1,13 @@
 package ru.z3r0ing.discordlp.service;
 
 import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.GuildVoiceState;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel;
 import net.dv8tion.jda.api.entities.channel.unions.AudioChannelUnion;
+import net.dv8tion.jda.api.exceptions.InsufficientPermissionException;
 import net.dv8tion.jda.api.requests.RestAction;
 import net.dv8tion.jda.api.requests.restaction.AuditableRestAction;
 import org.junit.jupiter.api.BeforeEach;
@@ -368,6 +370,25 @@ class LoyaltyPointsServiceTest {
         }
 
         verify(guild, never()).moveVoiceMember(any(), any());
+    }
+
+    @Test
+    void synchronousMoveFailureDoesNotBreakGuildProcessing() {
+        givenAfkChannel();
+        Member muted = voiceMember("user-1", false, true, true);
+        givenChannelWith(muted);
+        InsufficientPermissionException noConnect = new InsufficientPermissionException(guild, Permission.VOICE_CONNECT);
+        when(guild.moveVoiceMember(any(), any())).thenThrow(noConnect);
+
+        loyaltyPointsService.processLoyaltyPoints();
+
+        Member active = voiceMember("user-2", false, false, false);
+        GuildMember activeStored = storedMember("user-2", 0L, null);
+        givenChannelWith(muted, active);
+
+        loyaltyPointsService.processLoyaltyPoints();
+
+        assertThat(activeStored.getBalance()).isEqualTo(100L);
     }
 
     @Test
